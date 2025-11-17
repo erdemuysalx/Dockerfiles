@@ -1,0 +1,61 @@
+FROM erdemuysalx/px4-dev-ros2-jazzy:latest
+LABEL maintainer="R. Erdem Uysal <ramazan.uysal@unibe.ch>"
+
+# Install VNC components
+RUN apt-get update && apt-get install -y \
+    x11vnc \
+    xvfb \
+    openbox \
+    mesa-utils \
+    && apt-get clean autoclean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set environment variables
+ENV DISPLAY=:1
+ENV LIBGL_ALWAYS_SOFTWARE=1
+ENV PX4_SIM_HOST_ADDR=0.0.0.0
+
+# Clone PX4-Autopilot
+RUN git clone https://github.com/PX4/PX4-Autopilot.git --recursive /src/PX4-Autopilot
+
+WORKDIR /src/PX4-Autopilot
+
+# Build PX4 during image creation
+RUN make px4_sitl gz_x500
+
+# Create entrypoint script
+RUN echo '#!/bin/bash\n\
+set -e\n\
+\n\
+echo "================================================"\n\
+echo "  PX4 Autopilot + ROS2 Jazzy + Gazebo Harmonic"\n\
+echo "================================================"\n\
+echo ""\n\
+echo "Starting services..."\n\
+echo ""\n\
+\n\
+# Start virtual display\n\
+Xvfb :1 -screen 0 1280x1024x24 &\n\
+sleep 3\n\
+\n\
+# Start window manager\n\
+openbox &\n\
+sleep 2\n\
+\n\
+# Start VNC server\n\
+x11vnc -display :1 -nopw -listen 0.0.0.0 -xkb -rfbport 5900 -forever -shared &\n\
+sleep 5\n\
+\n\
+echo "✓ VNC server running on port 5900"\n\
+echo "✓ Connect with VNC viewer to localhost:5900"\n\
+echo "✓ MAVLink available on UDP port 14550"\n\
+echo ""\n\
+echo "Starting PX4 SITL with Gazebo..."\n\
+echo "================================================"\n\
+echo ""\n\
+\n\
+# Run PX4\n\
+make px4_sitl gz_x500\n\
+' > /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
